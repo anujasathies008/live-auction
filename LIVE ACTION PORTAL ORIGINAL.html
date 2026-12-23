@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LiveAuction Portal</title>
+<meta name="claude:search" content="A red and white live auction demo website. Visitors register, bid against simulated bidders with countdown timers, chat, view the schedule and reports, and manage auctions in an admin panel.">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--red:#DC2626;--soft:#FEE2E2;--bg:#fff7f7;--card:#fff;--ink:#2a0d0d;--mute:#7d5a5a;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--soft:#4a1b1b;--bg:#170a0a;--card:#241010;--ink:#ffeaea;--mute:#c99c9c;color-scheme:dark}}
+:root[data-theme=dark]{--soft:#4a1b1b;--bg:#170a0a;--card:#241010;--ink:#ffeaea;--mute:#c99c9c;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Figtree,system-ui,sans-serif;display:flex;min-height:100vh}
+h1,h2,h3,.big{font-family:'Barlow Condensed',Impact,sans-serif;margin:0 0 8px;line-height:1.1}h1{font-size:2rem}
+nav{width:215px;flex:none;background:var(--red);padding:14px 10px;display:flex;flex-direction:column;gap:3px}
+nav b{color:#fff;font:800 1.6rem 'Barlow Condensed',sans-serif;padding:0 8px 10px}
+nav a{color:#fff;text-decoration:none;padding:9px 10px;border-radius:6px;white-space:nowrap}nav a.on{background:#fff;color:#b91c1c;font-weight:600}
+.wrap{flex:1;min-width:0}header{display:flex;gap:8px;justify-content:flex-end;align-items:center;padding:10px 18px;background:var(--card);border-bottom:3px solid var(--red);flex-wrap:wrap}header span{margin-right:auto;color:var(--red);font-weight:600}
+main{padding:18px;max-width:1100px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:14px;margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--soft);border-radius:10px;padding:14px;margin-bottom:14px}.grid .card{margin:0}
+.big{font-size:2.1rem;font-weight:800;color:var(--red)}
+.board{background:var(--red);color:#fff;border-radius:12px;padding:20px;display:flex;flex-wrap:wrap;gap:20px;justify-content:space-between;margin-bottom:14px}.board .big{color:#fff;font-size:clamp(3rem,9vw,5.5rem);font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;border-radius:6px;padding:8px 12px;border:1px solid var(--soft);background:var(--card);color:var(--ink);max-width:100%}
+button{cursor:pointer;background:var(--red);color:#fff;border-color:var(--red);font-weight:600}button.alt{background:var(--soft);color:var(--ink);border-color:var(--soft)}button:disabled{opacity:.45;cursor:default}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;align-items:center}.col{display:grid;gap:8px;max-width:360px}
+.list{max-height:230px;overflow:auto}.list div{padding:6px 0;border-bottom:1px solid var(--soft);overflow-wrap:anywhere}
+.tbl{overflow-x:auto}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:7px;border-bottom:1px solid var(--soft)}
+.bar{height:10px;background:var(--red);border-radius:5px;min-width:3px}small{color:var(--mute)}
+#toast{position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:8px;display:none;max-width:85vw}
+@media(max-width:700px){body{display:block}nav{width:auto;flex-direction:row;overflow-x:auto}nav b{display:none}main{padding:12px}}
+</style>
+</head>
+<body>
+<nav id="nav"></nav>
+<div class="wrap"><header><span>● Live now</span><small id="who"></small><button class="alt" data-a="theme">Dark mode</button><button class="alt" data-a="logout" id="out">Log out</button></header><main id="main"></main></div>
+<div id="toast" role="status"></div>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),rs=n=>'₹'+n.toLocaleString('en-IN');
+const bots=['Priya','Arun','Karthik','Divya','Rahul'],pick=a=>a[Math.random()*a.length|0];
+function mk(id,name,emo,price,step,status,min){return{id,name,emo,price,step,status,cap:price+step*14,time:Date.now()+min*60000,bids:[]}}
+const seed=()=>[mk(1,'Vintage wrist watch','⌚',5000,250,'live',4),mk(2,'Royal Enfield 1975','🏍️',85000,2000,'live',7),mk(3,'Tanjore painting','🖼️',12000,500,'live',10),mk(4,'Antique gramophone','📻',7000,300,'upcoming',3),mk(5,'Signed cricket bat','🏏',9000,500,'upcoming',20)];
+let S={auctions:seed(),users:[],me:null,chat:[['Priya','All the best everyone!']],notes:[],feed:[],theme:''};
+try{const d=JSON.parse(localStorage.getItem('la'));if(d)S=d}catch(e){}
+try{S.me=JSON.parse(sessionStorage.getItem('me'))}catch(e){S.me=null}
+if(!S.auctions.some(a=>a.status=='upcoming'||a.status=='live'&&a.time>Date.now()))S.auctions=seed();
+const save=()=>{try{localStorage.setItem('la',JSON.stringify(S));sessionStorage.setItem('me',JSON.stringify(S.me))}catch(e){}};
+let cur=1,tt,dl=null;
+function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',3000)}
+function note(m,show){S.notes.unshift([new Date().toLocaleTimeString(),m]);S.notes.length=Math.min(S.notes.length,40);if(show)toast(m)}
+function act(m){S.feed.unshift(m);S.feed.length=Math.min(S.feed.length,25)}
+const A=id=>S.auctions.find(a=>a.id==id),mine=()=>S.me&&S.me.name,lead=a=>a.bids[0]?a.bids[0].by:'No bids yet';
+const clock=a=>{if(a.status=='ended')return'Sold';if(a.status=='stopped')return'Paused';const s=Math.max(0,Math.ceil((a.time-Date.now())/1000));return String(s/60|0).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+const T=a=>`<span data-t="${a.id}">${clock(a)}</span>`;
+function bid(a,amt,by){
+ if(a.status!='live')return toast('This auction is not live');
+ if(!(amt>=a.price+(a.bids.length?a.step:0)))return toast('Minimum bid is '+rs(a.price+(a.bids.length?a.step:0)));
+ const prev=a.bids[0];a.bids.unshift({by,amt,at:new Date().toLocaleTimeString()});a.price=amt;
+ if(a.time-Date.now()<15000)a.time=Date.now()+15000;
+ act(`${by} bid ${rs(amt)} on ${a.name}`);
+ if(prev&&prev.by==mine()&&by!=mine())note(`Outbid! ${by} bid ${rs(amt)} on ${a.name}`,1);
+ else if(by==mine())note(`Your bid of ${rs(amt)} is leading on ${a.name}`,1);
+ changed();
+}
+function end(a){a.status='ended';const w=a.bids[0];note(w?`${w.by} won ${a.name} for ${rs(w.amt)}`:`${a.name} closed with no bids`,1);act(a.name+' auction closed')}
+const card=a=>`<div class="card"><div class="big">${a.emo}</div><h3>${esc(a.name)}</h3><div class="big">${rs(a.price)}</div><small>${esc(lead(a))} · ${a.status}</small><div class="row"><b>${T(a)}</b><button data-a="join" data-id="${a.id}">Open room</button></div></div>`;
+const table=(h,r)=>`<div class="tbl"><table><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${r.map(x=>`<tr>${x.map(y=>`<td>${y}</td>`).join('')}</tr>`).join('')||'<tr><td>Nothing here yet</td></tr>'}</table></div>`;
+const list=r=>`<div class="list">${r.map(x=>`<div>${x}</div>`).join('')||'<small>Nothing here yet</small>'}</div>`;
+const stats=r=>`<div class="grid">${r.map(([l,v])=>`<div class="card"><small>${l}</small><div class="big">${v}</div></div>`).join('')}</div>`;
+const chatBox=`<div class="card"><h3>Live chat</h3><div id="chat" class="list"></div><form class="row" data-f="chat"><input name="m" placeholder="Type a message" required maxlength="200"><button>Send</button></form><div class="row">${['🔥','👏','😮','💰'].map(e=>`<button class="alt" data-a="react" data-id="${e}">${e}</button>`).join('')}</div></div>`;
+const chatFill=()=>{$('#chat').innerHTML=list(S.chat.map(([n,m])=>`<b>${esc(n)}</b>: ${esc(m)}`));const l=$('#chat .list');l.scrollTop=l.scrollHeight};
+const sold=()=>S.auctions.filter(a=>a.status=='ended'&&a.bids.length);
+const total=()=>S.auctions.reduce((n,a)=>n+a.bids.length,0);
+const V={
+dash:['📊','Live dashboard',()=>`<div id="d"></div>`,()=>{const L=S.auctions.filter(a=>a.status=='live');$('#d').innerHTML=stats([['Active auctions',L.length],['Total bids',total()],['Highest bid',rs(Math.max(...S.auctions.map(a=>a.price)))],['Registered bidders',S.users.length+bots.length]])+`<div class="grid">${L.map(card).join('')}</div><div class="card"><h3>Bid activity</h3>${list(S.feed.map(esc))}</div>`}],
+room:['🔨','Auction room',()=>`<div class="row"><select id="sel" aria-label="Auction">${S.auctions.map(a=>`<option value="${a.id}" ${a.id==cur?'selected':''}>${esc(a.name)}</option>`).join('')}</select></div><div id="board"></div><div class="card"><div id="quick" class="row"></div><form class="row" data-f="bid"><input name="amt" type="number" placeholder="Your bid amount" required><button>Place bid</button></form></div><div class="grid"><div class="card"><h3>Bid history</h3><div id="hist"></div></div>${chatBox}<div class="card"><h3>Bidder activity</h3><div id="feed"></div></div></div>`,()=>{const a=A(cur);$('#board').innerHTML=`<div class="board"><div><h2>${a.emo} ${esc(a.name)}</h2>Current bid<div class="big">${rs(a.price)}</div>${a.status=='ended'?'Winner':'Leading'}: ${esc(lead(a))}</div><div>${a.status=='upcoming'?'Starts in':'Time left'}<div class="big">${T(a)}</div></div></div>`;$('#quick').innerHTML=[1,2,4].map(k=>`<button data-a="quick" data-id="${k}" ${a.status!='live'?'disabled':''}>Bid ${rs(a.price+a.step*k)}</button>`).join('');$('#hist').innerHTML=list(a.bids.map(b=>`<b>${rs(b.amt)}</b> ${esc(b.by)} <small>${b.at}</small>`));$('#feed').innerHTML=list(S.feed.map(esc));chatFill()}],
+sched:['📅','Schedule',()=>`<div id="d" class="card"></div>`,()=>{$('#d').innerHTML=table(['Item','Status','Start / end time','Countdown',''],S.auctions.map(a=>[a.emo+' '+esc(a.name),a.status,new Date(a.time).toLocaleTimeString(),T(a),`<button data-a="join" data-id="${a.id}">View</button>`]))}],
+reg:['📝','Bidder registration',()=>`<div class="card"><form class="col" data-f="reg"><input name="name" placeholder="Full name" required maxlength="30"><input name="email" type="email" placeholder="Email" required><input name="phone" pattern="[0-9]{10}" placeholder="10 digit mobile number" required><input name="pw" type="password" minlength="4" placeholder="Demo password (not your real one)" required><label><input type="checkbox" required> I accept the auction rules</label><button>Register as bidder</button></form></div>`],
+login:['🔑','Login',()=>`<div class="card"><form class="col" data-f="login"><input name="email" type="email" placeholder="Email" required><input name="pw" type="password" placeholder="Password" required><button>Log in</button><small>Admin demo: admin@demo.com / admin123</small><a href="#reg" style="color:var(--red)">New bidder? Register here</a></form></div>`],
+me:['👤','My dashboard',()=>`<div id="d"></div>`,()=>{if(!S.me)return $('#d').innerHTML='<div class="card">Log in to see your bids. <a href="#login">Log in</a></div>';const n=mine(),h=S.auctions.flatMap(a=>a.bids.filter(b=>b.by==n).map(b=>[esc(a.name),rs(b.amt),b.at])),w=sold().filter(a=>a.bids[0].by==n),l=S.auctions.filter(a=>a.status=='live'&&a.bids.some(b=>b.by==n));$('#d').innerHTML=stats([['My live bids',l.length],['Items won',w.length],['Bids placed',h.length]])+`<div class="card"><h3>My live bids</h3>${list(l.map(a=>`${esc(a.name)}: ${a.bids[0].by==n?'Leading':'Outbid'} at ${rs(a.price)}`))}</div><div class="card"><h3>Won items</h3>${list(w.map(a=>`${esc(a.name)} for ${rs(a.price)}`))}</div><div class="card"><h3>Bid history</h3>${table(['Item','Amount','Time'],h)}</div><div class="card"><h3>Notifications</h3>${list(S.notes.slice(0,8).map(x=>esc(x[1])))}</div>`}],
+chat:['💬','Live chat',()=>chatBox,chatFill],
+notes:['🔔','Notifications',()=>`<div class="card"><div id="d"></div></div>`,()=>{$('#d').innerHTML=list(S.notes.map(x=>`<small>${x[0]}</small> ${esc(x[1])}`))}],
+admin:['⚙️','Admin panel',()=>S.me&&S.me.admin?`<div class="card"><h3>Add auction</h3><form class="row" data-f="add"><input name="name" placeholder="Item name" required maxlength="40"><input name="price" type="number" min="1" placeholder="Starting price" required><button>Add and start</button></form></div><div id="d" class="card"></div>`:`<div class="card">Only the admin can open this. <a href="#login">Log in as admin</a></div>`,()=>{if($('#d'))$('#d').innerHTML=table(['Item','Price','Time','Controls'],S.auctions.map(a=>[esc(a.name)+`<br><small>${a.status} · ${a.bids.length} bids</small>`,rs(a.price),T(a),a.status=='ended'?'Winner: '+esc(lead(a)):[[a.status=='live'?'stop':'start',a.status=='live'?'Stop':'Start'],['extend','+1 min'],['undo','Remove top bid'],['win','Announce winner']].map(([k,l])=>`<button class="alt" data-a="${k}" data-id="${a.id}">${l}</button>`).join(' ')]))}],
+reports:['📈','Reports',()=>`<div class="row"><button data-a="csv">Export CSV</button><button data-a="pdf">Export PDF</button></div><div id="d"></div>`,()=>{const m=Math.max(1,...S.auctions.map(a=>a.bids.length));$('#d').innerHTML=stats([['Revenue (sold items)',rs(sold().reduce((n,a)=>n+a.price,0))],['Items sold',sold().length],['Total bids',total()]])+`<div class="card"><h3>Bids per auction</h3>${S.auctions.map(a=>`<div>${esc(a.name)} (${a.bids.length})<div class="bar" style="width:${a.bids.length/m*100}%"></div></div>`).join('')}</div>`}]
+};
+const page=()=>{const h=location.hash.slice(1);return V[h]?h:'login'};
+function changed(){save();const v=V[page()];v[3]&&v[3]()}
+function draw(){const p=page();$('#nav').innerHTML='<b>🔨 LiveAuction</b>'+Object.entries(V).sort(([a],[b])=>(b=='login')-(a=='login')).map(([k,v])=>`<a href="#${k}" class="${k==p?'on':''}">${v[0]} ${v[1]}</a>`).join('');$('#who').textContent=S.me?'Hi, '+S.me.name:'Guest';$('#out').hidden=!S.me;$('#main').innerHTML=`<h1>${V[p][1]}</h1>`+V[p][2]();changed()}
+function rows(){return[['Item','Status','Bids','Price','Leader'],...S.auctions.map(a=>[a.name,a.status,a.bids.length,a.price,lead(a)])]}
+function pdf(){const t=rows().map(r=>r.join('  |  ').replace(/[^ -~]/g,'?').replace(/[\\()]/g,'\\$&'));const c='BT /F1 10 Tf 14 TL 40 800 Td (LiveAuction report) Tj T* '+t.slice(0,50).map(l=>`(${l}) Tj T*`).join(' ')+' ET';
+const o=['<</Type/Catalog/Pages 2 0 R>>','<</Type/Pages/Kids[3 0 R]/Count 1>>','<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>','<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>',`<</Length ${c.length}>>stream\n${c}\nendstream`];
+let s='%PDF-1.4\n',x=[];o.forEach((b,i)=>{x.push(s.length);s+=`${i+1} 0 obj${b}endobj\n`});const st=s.length;return s+`xref\n0 6\n0000000000 65535 f \n${x.map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')}trailer<</Size 6/Root 1 0 R>>\nstartxref\n${st}\n%%EOF`}
+async function exp(filename,data){if(!dl){const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([data]));l.download=filename;l.click();return}try{await dl.save({filename,data})}catch(e){toast('Download was not completed')}}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const k=b.dataset.a,id=b.dataset.id,a=A(id);
+ if(k=='theme'){const d=getComputedStyle(document.documentElement).colorScheme=='dark';S.theme=d?'light':'dark';document.documentElement.dataset.theme=S.theme;save()}
+ else if(k=='logout'){S.me=null;save();location.hash='login';draw()}
+ else if(k=='join'){cur=+id;page()=='room'?draw():location.hash='room'}
+ else if(k=='quick'){if(!S.me){toast('Log in to bid');location.hash='login';return}const c=A(cur);bid(c,c.price+c.step*id,mine())}
+ else if(k=='react'){S.chat.push([mine()||'Guest',id]);changed()}
+ else if(k=='csv')exp('auction-report.csv',rows().map(r=>r.map(v=>'"'+String(v).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"').join(',')).join('\n'));
+ else if(k=='pdf')exp('auction-report.pdf',pdf());
+ else if(a){if(k=='start'){a.status='live';a.time=Date.now()+180000;note(a.name+' is now live',1)}if(k=='stop')a.status='stopped';if(k=='extend'){a.time=Math.max(a.time,Date.now())+60000;note(a.name+' extended by 1 minute',1)}if(k=='undo'&&a.bids.length){const x=a.bids.shift();a.price=a.bids[0]?a.bids[0].amt:x.amt-a.step;note('Admin removed a bid on '+a.name,1)}if(k=='win')end(a);changed()}
+});
+document.addEventListener('change',e=>{if(e.target.id=='sel'){cur=+e.target.value;changed()}});
+document.addEventListener('submit',e=>{e.preventDefault();const f=e.target,d=Object.fromEntries(new FormData(f)),k=f.dataset.f;
+ if(k=='chat'){S.chat.push([mine()||'Guest',d.m]);f.reset();changed()}
+ if(k=='bid'){if(!S.me){toast('Log in to bid');location.hash='login';return}bid(A(cur),+d.amt,mine());f.reset()}
+ if(k=='reg'){if(S.users.some(u=>u.email==d.email))return toast('This email is already registered');if([...bots,'Admin','Guest'].includes(d.name.trim()))return toast('Choose a different name');if(S.users.some(u=>u.name==d.name.trim()))return toast('Name already taken');S.users.push({...d,name:d.name.trim()});S.me={name:d.name.trim()};toast('Registered. You can bid now');location.hash='room';draw()}
+ if(k=='login'){const u=d.email=='admin@demo.com'&&d.pw=='admin123'?{name:'Admin',admin:1}:S.users.find(u=>u.email==d.email&&u.pw==d.pw);if(!u)return toast('Wrong email or password');S.me={name:u.name,admin:u.admin};location.hash=u.admin?'admin':'dash';draw()}
+ if(k=='add'){const p=+d.price,n=mk(Date.now(),d.name,'🎁',p,Math.max(1,Math.round(p/20)),'live',5);S.auctions.push(n);f.reset();note(n.name+' is now live',1);changed()}
+});
+setInterval(()=>{let c=0;S.auctions.forEach(a=>{if(a.time<=Date.now()){if(a.status=='live'){end(a);c=1}else if(a.status=='upcoming'){a.status='live';a.time=Date.now()+240000;note(a.name+' is now live',1);c=1}}});
+ if(c)changed();document.querySelectorAll('[data-t]').forEach(el=>{const a=A(el.dataset.t);if(a)el.textContent=clock(a)})},1000);
+setInterval(()=>{const L=S.auctions.filter(a=>a.status=='live'&&a.price+a.step<=a.cap&&a.time-Date.now()>3000);if(L.length){const a=pick(L);bid(a,a.price+(a.bids.length?a.step:0),pick(bots.filter(b=>b!=lead(a))))}},6000);
+setInterval(()=>{S.chat.push([pick(bots),pick(['Great item!','I want this one','Price is going up 🔥','Last chance!'])]);S.chat=S.chat.slice(-40);changed()},14000);
+if(S.theme)document.documentElement.dataset.theme=S.theme;
+addEventListener('hashchange',draw);draw();
+if(window.claude)claude.use('downloads').then(d=>dl=d);
+</script>
+</body>
+</html>
